@@ -1994,11 +1994,26 @@ class Host extends FOGController
                 : $this->getImage();
             $imagingTypes = $TaskType->isImagingTask;
             $isCapture = $TaskType->isCapture;
+            $winpeBoot = false;
             if ($imagingTypes) {
                 if (!$Image->isValid()) {
                     throw new \Exception(_('Image is not valid'));
                 }
-                ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
+                ImagingEngine::assertTaskCreation(
+                    $Image,
+                    (int)$TaskType->id,
+                    $this->get('pending') ? 0 : (int)$this->get('id'),
+                    (bool)$TaskType->isMulticast
+                );
+                $winpeBoot = ImagingEngine::WIM === $Image->get('imageEngine');
+                if ($winpeBoot && ($staleTask || $debug || $firmwareFirst || $diskSelectMode
+                    || $bypassbitlocker || $cancelSnapins || $shutdown || $passreset)
+                ) {
+                    throw new \InvalidArgumentException(
+                        _('A WinPE boot-only task cannot replace a task or use imaging options.'),
+                        400
+                    );
+                }
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }
@@ -2245,8 +2260,8 @@ class Host extends FOGController
             if ($staleTask) {
                 $staleTask->cancel();
             }
-            if ($TaskType->isDeploy
-                || ($TaskType->isCapture && $cancelSnapins)
+            if (!$winpeBoot && ($TaskType->isDeploy
+                || ($TaskType->isCapture && $cancelSnapins))
             ) {
                 self::cancelQueuedSnapins([(int)$this->get('id')]);
                 $this->set('snapinjob', new SnapinJob());
@@ -2303,7 +2318,7 @@ class Host extends FOGController
                 // up anything this misses.
                 UbootTftpSync::materialize($this);
             }
-            if ($TaskType->isSnapinTask) {
+            if (!$winpeBoot && $TaskType->isSnapinTask) {
                 if ($deploySnapins === true) {
                     $deploySnapins = -1;
                 }

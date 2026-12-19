@@ -123,7 +123,7 @@ $fixture = [
 ];
 // Route::listem() prepares on the raw PDO handle. Answer it from the fixture
 // (the scheduled row is built per call, so it follows $GLOBALS['stCancel']).
-$fixtureFor = function ($table) use ($fixture) {
+$fixtureFor = function ($table) use (&$fixture) {
     if ('scheduledTasks' === $table) {
         return [row('ScheduledTask', ['stID' => 31, 'stName' => 'Nightly capture',
             'stType' => 'C', 'stTaskTypeID' => 2, 'stMinute' => '*',
@@ -287,6 +287,23 @@ check('cancelSnapins=0: no capture task is inserted',
     0 === count(writesTo($inserts, 'tasks')), $fails, $checks);
 check('cancelSnapins=0: the daemon pass still reaches the power-management loop',
     false !== strpos($log, 'No unrunnable tasks found') || false !== strpos($log, 'Checking for expired'), $fails, $checks);
+
+// Changing a host's assigned image must not reopen an existing schedule.
+$fixture['hosts'][0]['imageEngine'] = 'wim';
+$fixture['images'][0]['imageEngine'] = 'wim';
+$fixture['winpeMedia'] = [row('WinpeMedia', [
+    'wpmID' => 5, 'wpmName' => 'WinPE',
+    'wpmBcdSHA256' => str_repeat('a', 64), 'wpmBcdSize' => 1,
+    'wpmSdiSHA256' => str_repeat('b', 64), 'wpmSdiSize' => 1,
+    'wpmWimSHA256' => str_repeat('c', 64), 'wpmWimSize' => 1,
+])];
+FogTestHarness::setStatic('FOGBase', '_settingsCache', [
+    'FOG_WIM_TASK_BOOT_MEDIA' => ['value' => '5', 'ts' => time()],
+]);
+$log = runPass(1);
+check('an existing schedule for a now-WIM host is refused even with configured WinPE media',
+    false !== strpos($log, 'WIM imaging through WinPE is not available yet.')
+    && [] === writesTo($inserts, 'tasks') && [] === writesTo($updates, 'snapinJobs'), $fails, $checks);
 
 // ---- 3. the model, the pages and the schema step ---------------------------
 

@@ -23,6 +23,7 @@ use FOG\Items\Task;
 use FOG\Managers\GroupPowerManagementManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 
 /**
  * Handles scheduled tasks and performs other "ondemand" related tasks.
@@ -403,6 +404,14 @@ class TaskScheduler extends FOGService
                             'auto'
                         );
                     } else {
+                        // A previously stored schedule can outlive an image
+                        // assignment. Only immediate host tasks can boot WIM.
+                        if ($tasktype->isImagingTask || $tasktype->isMulticast) {
+                            $image = $Item->getImage();
+                            if (ImagingEngine::WIM === $image->get('imageEngine')) {
+                                ImagingEngine::assertAllowed($image, (bool)$tasktype->isMulticast);
+                            }
+                        }
                         $Item->createImagePackage(
                             $tasktype,
                             $Task->get('name'),

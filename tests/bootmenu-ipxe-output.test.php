@@ -646,11 +646,94 @@ if ($broken) {
  */
 $wimDeploy = $scenarios['task-deploy'];
 $wimDeploy['host']['task']['image']['imageEngine'] = 'wim';
+$wimDeploy['host']['task']['image']['isEnabled'] = 1;
+$wimDeploy['host']['task']['hostID'] = 1;
+$wimDeploy['printTaskNode'] = true;
+$wimDeploy['printTaskWrites'] = true;
+$winpe = $wimDeploy + [
+    'settings' => ['FOG_WIM_TASK_BOOT_MEDIA' => '7'],
+    'winpeMedia' => [7 => ['Task WinPE', true]],
+];
+$winpeCapture = $winpe;
+$winpeCapture['host']['task']['typeID'] = 2;
+$winpeCapture['host']['task']['tasktype']['id'] = 2;
+$winpeCapture['host']['task']['tasktype']['capture'] = true;
+$winpeMulticast = $winpe;
+$winpeMulticast['host']['task']['typeID'] = 8;
+$winpeMulticast['host']['task']['tasktype']['id'] = 8;
+$winpeMulticast['host']['task']['tasktype']['multicast'] = true;
+$wrongHost = $winpe;
+$wrongHost['host']['task']['hostID'] = 2;
+$pendingHost = $winpe;
+$pendingHost['host']['pending'] = true;
+$ignoredHost = $winpe;
+$ignoredHost['host']['imageignored'] = true;
+$incompleteMedia = $winpe;
+$incompleteMedia['winpeMedia'][7][1] = false;
+$unsupported = $winpe;
+$unsupported['request'] = ['arch' => 'x86_64', 'platform' => 'efi', 'buildarch' => 'i386'];
+$noImaging = ['img=testimage', 'type=down', 'type=up', 'contenttoken=', 'uploadtoken='];
+$winpeBoot = [
+    '/ipxe/wimboot || goto winpetaskfailed',
+    '/ipxe/winpe/7/bcd BCD',
+    '/ipxe/winpe/7/boot.sdi boot.sdi',
+    '/ipxe/winpe/7/boot.wim boot.wim',
+    'boot || goto winpetaskfailed',
+    '#harness-task-node 1',
+    '#harness-task-group 1',
+    '#harness-task-saves 1',
+    '#harness-arms 0',
+];
 $checks = [
     'a stored WIM task refuses the FOS chain' => [
         'scenario' => $wimDeploy,
         'expectLine' => ['WIM imaging through WinPE is not available yet.'],
         'refuteLine' => ['type=down', 'img=testimage'],
+    ],
+    'an authorized WIM deploy boots the native media without arming FOS' => [
+        'scenario' => $winpe,
+        'expectLine' => $winpeBoot,
+        'refuteLine' => array_merge($noImaging, ['kernel bzImage', 'storageip=']),
+    ],
+    'a WIM capture boots the same media and binds the master' => [
+        'scenario' => $winpeCapture,
+        'expectLine' => $winpeBoot,
+        'refuteLine' => array_merge($noImaging, ['kernel bzImage', 'storageip=']),
+    ],
+    'an incomplete catalog entry never dispatches a WIM task' => [
+        'scenario' => $incompleteMedia,
+        'expectLine' => ['WIM imaging through WinPE is not available yet.', '#harness-task-saves 0', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ],
+    'another registered host cannot dispatch the WIM task' => [
+        'scenario' => $wrongHost,
+        'expectLine' => ['WIM imaging through WinPE is not available yet.', '#harness-task-saves 0', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ],
+    'a pending host cannot dispatch the WIM task' => [
+        'scenario' => $pendingHost,
+        'expectLine' => ['WIM imaging through WinPE is not available yet.', '#harness-task-saves 0', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ],
+    'an image-ignored MAC cannot dispatch the WIM task' => [
+        'scenario' => $ignoredHost,
+        'expectLine' => ['The MAC Address is set to be ignored for imaging tasks', '#harness-task-saves 0', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ],
+    '32-bit UEFI refuses task-bound WinPE media' => [
+        'scenario' => $unsupported,
+        'expectLine' => ['This client cannot boot the configured WinPE media.', '#harness-task-saves 0', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ],
+    'configured WinPE media never admits a WIM multicast' => [
+        'scenario' => $winpeMulticast,
+        'expectLine' => ['WIM images do not support multicast.', '#harness-task-saves 0', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ],
+    'a failed storage binding prevents WinPE dispatch' => [
+        'scenario' => $winpe + ['taskSaveFails' => true],
+        'expectLine' => ['Could not bind the WinPE task to its storage node.', '#harness-task-saves 1', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
     ],
     'webroot reaches plugins as the bare form' => [
         'scenario' => [

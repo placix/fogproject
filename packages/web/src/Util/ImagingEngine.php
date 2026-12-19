@@ -12,6 +12,10 @@
 
 namespace FOG\Util;
 
+use FOG\Base\FOGBase;
+use FOG\Items\TaskType;
+use FOG\Items\WinpeMedia;
+
 /**
  * Image engine and task compatibility.
  */
@@ -78,5 +82,53 @@ final class ImagingEngine
         if ('' !== $reason) {
             throw new \InvalidArgumentException($reason, 400);
         }
+    }
+
+    /**
+     * The configured WinPE media for an immediate, host-bound imaging boot.
+     * FOS and media-transfer callers must still use refusal().
+     *
+     * @param int $typeID The requested task type
+     * @param int $hostID The registered host
+     *
+     * @return int The complete media ID, or zero when unavailable
+     */
+    public static function winpeTaskMedia(int $typeID, int $hostID): int
+    {
+        if ($hostID < 1 || !in_array($typeID, [
+            TaskType::CAPTURE, TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS,
+        ], true)) {
+            return 0;
+        }
+        $id = filter_var(
+            FOGBase::getSetting('FOG_WIM_TASK_BOOT_MEDIA'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 2147483647]]
+        );
+        if (false === $id) {
+            return 0;
+        }
+        $media = new WinpeMedia($id);
+        return $media->isValid() && $media->isComplete() ? $id : 0;
+    }
+
+    /**
+     * Admit a new WIM boot through an existing registered-host task entry.
+     *
+     * @param mixed $image     The effective image
+     * @param int   $typeID    The requested task type
+     * @param int   $hostID    The registered host
+     * @param bool  $multicast Whether this is a multicast request
+     *
+     * @return void
+     */
+    public static function assertTaskCreation($image, int $typeID, int $hostID, bool $multicast): void
+    {
+        if (!$multicast && is_object($image) && self::WIM === $image->get('imageEngine')
+            && self::winpeTaskMedia($typeID, $hostID) > 0
+        ) {
+            return;
+        }
+        self::assertAllowed($image, $multicast);
     }
 }

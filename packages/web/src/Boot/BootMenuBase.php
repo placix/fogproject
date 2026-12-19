@@ -141,6 +141,14 @@ abstract class BootMenuBase extends FOGBase
     abstract protected function _printMemtestTasking();
 
     /**
+     * The task-specific renderer, when this client can boot WinPE.
+     */
+    protected function _winpeTaskRenderer(int $mediaID): ?callable
+    {
+        return null;
+    }
+
+    /**
      * Get's a current tasking if any
      *
      * @return void
@@ -151,16 +159,20 @@ abstract class BootMenuBase extends FOGBase
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
         } else {
+            $TaskType = $Task->getTaskType();
+            $imagingTasks = $TaskType->isImagingTask();
             if (self::$Host->get('mac')->isImageIgnored()) {
                 $this->_printImageIgnored();
+                if ($imagingTasks && ImagingEngine::WIM === $Task->getImage()->get('imageEngine')) {
+                    return;
+                }
             }
             $this->_kernel = str_replace(
                 $this->_storage,
                 '',
                 $this->_kernel
             );
-            $TaskType = $Task->getTaskType();
-            $imagingTasks = $TaskType->isImagingTask();
+            $winpe = null;
             $MulticastSession = null;
             if ($TaskType->isMulticast()) {
                 $msaID = self::maxId(Route::getIds('multicastsessionassociation', ['taskID' => $Task->get('id')]));
@@ -184,10 +196,33 @@ abstract class BootMenuBase extends FOGBase
                     $Image
                 );
                 if ($imagingTasks || $TaskType->isMulticast()) {
-                    $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast());
-                    if ('' !== $reason) {
-                        $this->_printDeployRefused($reason);
-                        return;
+                    if (!$TaskType->isMulticast()
+                        && ImagingEngine::WIM === $Image->get('imageEngine')
+                    ) {
+                        $hostID = (int)self::$Host->get('id');
+                        $mediaID = !self::$renderOnly && $hostID > 0
+                            && !self::$Host->get('pending')
+                            && $hostID === (int)$Task->get('hostID')
+                            && !$Task->get('tokenHash')
+                            && !$Task->get('firmwareFirst')
+                            && $Image->isValid() && $Image->get('isEnabled')
+                            ? ImagingEngine::winpeTaskMedia((int)$TaskType->get('id'), $hostID)
+                            : 0;
+                        $winpe = $mediaID > 0 ? $this->_winpeTaskRenderer($mediaID) : null;
+                        if (null === $winpe) {
+                            $this->_printDeployRefused(
+                                $mediaID > 0
+                                    ? _('This client cannot boot the configured WinPE media.')
+                                    : ImagingEngine::refusal($Image)
+                            );
+                            return;
+                        }
+                    } else {
+                        $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast());
+                        if ('' !== $reason) {
+                            $this->_printDeployRefused($reason);
+                            return;
+                        }
                     }
                 }
                 $StorageGroup = null;
@@ -330,7 +365,7 @@ abstract class BootMenuBase extends FOGBase
                         return;
                     }
                 }
-                if (!$renderOnly) {
+                if (!$renderOnly && null === $winpe) {
                     if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
                         $Task->set('storagenodeID', $StorageNode->get('id'));
                     }
@@ -378,7 +413,7 @@ abstract class BootMenuBase extends FOGBase
                 }
                 // The task records the node the client will actually use,
                 // so slot counts and the task list match the real load.
-                if (!$renderOnly
+                if (!$renderOnly && null === $winpe
                     && $Task->get('storagenodeID') != $StorageNode->get('id')
                 ) {
                     $Task->set('storagenodeID', $StorageNode->get('id'));
@@ -401,6 +436,27 @@ abstract class BootMenuBase extends FOGBase
                         $this->_printDeployRefused($e->getMessage());
                         return;
                     }
+                }
+                if (null !== $winpe) {
+                    if (!$StorageGroup->isValid() || !$StorageNode->isValid()
+                        || '1' !== (string)$StorageNode->get('isEnabled')
+                        || (int)$StorageGroup->get('id') !== (int)$StorageNode->get('storagegroupID')
+                    ) {
+                        $this->_printDeployRefused(_('No eligible storage node for the WinPE task.'));
+                        return;
+                    }
+                    if ((int)$Task->get('storagenodeID') !== (int)$StorageNode->get('id')
+                        || (int)$Task->get('storagegroupID') !== (int)$StorageGroup->get('id')
+                    ) {
+                        $Task->set('storagenodeID', $StorageNode->get('id'))
+                            ->set('storagegroupID', $StorageGroup->get('id'));
+                        if (!self::_saveTaskNode($Task)) {
+                            $this->_printDeployRefused(_('Could not bind the WinPE task to its storage node.'));
+                            return;
+                        }
+                    }
+                    $winpe();
+                    return;
                 }
             }
             // The first IP that boots a task owns its FOS secrets (#2607).
@@ -1264,7 +1320,7 @@ abstract class BootMenuBase extends FOGBase
      *
      * @param \FOG\Items\Task $Task The task, with its new node set.
      *
-     * @return void
+     * @return bool Whether the main server stored the assignment
      */
     protected static function _saveTaskNode($Task)
     {
@@ -1279,11 +1335,12 @@ abstract class BootMenuBase extends FOGBase
                 'op' => 'taskBind',
                 'task' => (int)$Task->get('id'),
                 'node' => (int)$Task->get('storagenodeID'),
-            ]
+            ],
+            $result
         )) {
-            return;
+            return NodeWrites::accepted($result);
         }
-        $Task->save();
+        return (bool)$Task->save();
     }
     /**
      * The extraargs the chain arrived with, '' when there were none.

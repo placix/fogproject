@@ -242,6 +242,22 @@ function insertedTables(): array
 }
 
 /**
+ * Parameters captured by the fake database for a single-host task INSERT.
+ *
+ * @return array
+ */
+function insertedTaskParameters(): array
+{
+    global $inserts;
+    foreach ($inserts as $insert) {
+        if ('tasks' === $insert['table']) {
+            return $insert['params'];
+        }
+    }
+    return [];
+}
+
+/**
  * Task a selection of hosts through Group::createImagePackage(), the way
  * the host list and POST /group/{id}/task do. Returns [task rows written,
  * exception message or ''].
@@ -370,6 +386,40 @@ $boot->falseTasking(false, new Image(7));
 check('iPXE hostless deploy refuses before storage and token selection', false !== strpos($boot->reason, 'not available yet'), $fails, $checks);
 $boot->falseTasking($session);
 check('iPXE hostless join refuses a WIM session', false !== strpos($boot->reason, 'do not support multicast'), $fails, $checks);
+
+// Configured Phase 2 media opens only the registered-host boot admission.
+$fixture['winpeMedia'] = [row('WinpeMedia', [
+    'wpmID' => 9, 'wpmName' => 'WinPE',
+    'wpmBcdSHA256' => str_repeat('a', 64), 'wpmBcdSize' => 1,
+    'wpmSdiSHA256' => str_repeat('b', 64), 'wpmSdiSize' => 1,
+    'wpmWimSHA256' => str_repeat('c', 64), 'wpmWimSize' => 1,
+])];
+FogTestHarness::setStatic('FOGBase', '_settingsCache', [
+    'FOG_WIM_TASK_BOOT_MEDIA' => ['value' => '9', 'ts' => time()],
+]);
+foreach ([$capture, $deploy] as $type) {
+    $inserts = [];
+    try {
+        $host = (new Host(1))->set('imagename', new Image(7));
+        $host->createImagePackage($type, 'WinPE boot', false, false, true, false, 'tester');
+        $error = '';
+    } catch (\Exception $e) {
+        $error = $e->getMessage();
+    }
+    $insert = insertedTaskParameters();
+    check('registered WIM task ' . $type->name . ' binds host, image and storage (' . $error . ')',
+        '' === $error && [1, 7, 3, 5] === array_map('intval', [
+            $insert[':taskHostID_insert'] ?? 0,
+            $insert[':taskImageID_insert'] ?? 0,
+            $insert[':taskNFSGroupID_insert'] ?? 0,
+            $insert[':taskNFSMemberID_insert'] ?? 0,
+        ]), $fails, $checks);
+    check('WinPE boot does not create snapin jobs', !in_array('snapinJobs', insertedTables(), true), $fails, $checks);
+}
+list($rows, $error) = taskSelection([1], $multicast);
+check('configured media still refuses group WIM multicast', [] === $rows && false !== strpos($error, 'do not support multicast'), $fails, $checks);
+$boot->falseTasking(false, new Image(7));
+check('configured media still refuses a hostless WIM boot', false !== strpos($boot->reason, 'not available yet'), $fails, $checks);
 
 if (count($fails)) {
     foreach ($fails as $f) {

@@ -1940,5 +1940,17 @@ return [
                 ];
             },
         ],
+        [
+            'id' => 'gh3029-winpe-task-media',
+            'requires' => ['gh2914-winpe-media', 'gh3029-image-engine'],
+            'run' => function (): array {
+                return [
+                    "INSERT IGNORE INTO `globalSettings` "
+                    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES "
+                    . "('FOG_WIM_TASK_BOOT_MEDIA', 'ID of the registered WinPE boot media for "
+                    . "WIM tasks. Leave empty to disable. These tasks boot WinPE only.', '', 'FOG Boot Settings')",
+                ];
+            },
+        ],
     ],
 ];

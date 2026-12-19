@@ -143,6 +143,29 @@ $check('no node: the script is exactly part D\'s five lines', "\n" . $block($out
 $check('no node: no --timeout on any initrd line', false === strpos($out, 'initrd --timeout'));
 $check('no node: nothing is logged', [] === $logged);
 
+$task = [
+    'settings' => ['FOG_WIM_TASK_BOOT_MEDIA' => '5'],
+    'printTaskNode' => true,
+    'printTaskWrites' => true,
+    'host' => [
+        'id' => 1,
+        'name' => 'testhost',
+        'task' => [
+            'id' => 1, 'hostID' => 1, 'typeID' => 1,
+            'tasktype' => ['id' => 1, 'imaging' => true, 'initneeded' => true],
+            'image' => ['id' => 7, 'imageEngine' => 'wim', 'isEnabled' => 1],
+        ],
+    ],
+];
+[$out, $calls] = $render($task + ['sbfWinpePick' => [4, $NODE]] + $base);
+$check(
+    'task: native site-media fallback is retained, independently of the task storage assignment',
+    5 === ($calls[0]['winpe'] ?? 0)
+    && false !== strpos($out, "initrd --timeout 10000 {$NODE}winpe/5/boot.wim boot.wim || initrd $master/winpe/5/boot.wim boot.wim || goto winpetaskfailed\n")
+    && false !== strpos($out, "#harness-task-node 1\n")
+    && false !== strpos($out, "#harness-arms 0\n")
+);
+
 if ($fails) {
     echo "FAIL (" . count($fails) . "):\n  - " . implode("\n  - ", $fails) . "\n";
     exit(1);

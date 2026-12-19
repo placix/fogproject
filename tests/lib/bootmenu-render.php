@@ -59,6 +59,7 @@ if (!is_file($classFile)) {
     fwrite(STDERR, "render: no such class file: $classFile\n");
     exit(2);
 }
+\FOG\StubTask::$saveResult = empty($scenario['taskSaveFails']);
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
 // site node code take it and a host's site scope pin (`siteScopeID` in the
 // scenario's host) is read.
@@ -141,6 +142,7 @@ FOGBase::$settings = array_merge(
         'FOG_DISKSELECT_CONSOLE' => '0',
         'FOG_EFI_BOOT_EXIT_TYPE' => 'refind_efi',
         'FOG_IMAGE_LIST_MENU' => '0',
+        'FOG_WIM_TASK_BOOT_MEDIA' => '',
         // The deploy policy (#2429): a scenario that lists `verifiedNodes`
         // is in Require Verified, any other is Off.
         'IMAGEVERIFYDEPLOYPOLICY' => isset($scenario['verifiedNodes'])

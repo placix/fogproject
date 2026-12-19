@@ -37,6 +37,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require __DIR__ . '/lib/named-schema-db.php';
+require_once __DIR__ . '/lib/portable-create.php';
 
 FogTestHarness::boot('winpe-media-schema-db');
 $pdo = namedDbOpen();
@@ -106,6 +107,18 @@ $t->check(
     'the step statement is the manifest create, character for character',
     null !== $entry && $sql[0] === $entry['create']
 );
+
+$settingsStep = array_column($all, null, 'id')['gh3029-winpe-task-media'] ?? null;
+if ($t->check('the WIM task media setting step is shipped', null !== $settingsStep)) {
+    $pdo->exec(portableCreate($pdo, $manifest['tables']['globalSettings']['create']));
+    $settingsSql = $settingsStep['run']();
+    $read = "SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = 'FOG_WIM_TASK_BOOT_MEDIA'";
+    $t->check('the setting can be seeded', $exec($settingsSql[0], $settingsStep['id'], $settingsSql));
+    $t->check('task-bound WinPE boot starts disabled', '' === $pdo->query($read)->fetchColumn());
+    $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '9' WHERE `settingKey` = 'FOG_WIM_TASK_BOOT_MEDIA'");
+    $t->check('reapplying the step preserves the selected media',
+        $exec($settingsSql[0], $settingsStep['id'], $settingsSql) && '9' === $pdo->query($read)->fetchColumn());
+}
 
 // The database agrees with the manifest, column by column.
 $cols = $pdo->query(

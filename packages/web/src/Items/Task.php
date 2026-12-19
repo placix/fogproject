@@ -716,7 +716,23 @@ class Task extends TaskType
                 if ($imageID < 1 && (int)$this->get('hostID') > 0) {
                     $imageID = (int)(new Host($this->get('hostID')))->get('imageID');
                 }
-                ImagingEngine::assertAllowed(new Image($imageID), $type->isMulticast());
+                $image = new Image($imageID);
+                if (ImagingEngine::WIM === $image->get('imageEngine')
+                    && (int)$this->get('id') < 1 && !$this->get('tokenHash')
+                    && !$this->get('firmwareFirst') && !$this->get('isDebug')
+                    && !$this->get('diskselect') && !$this->get('bypassbitlocker')
+                    && !$this->get('shutdown') && !$this->get('passreset')
+                ) {
+                    $host = new Host($this->get('hostID'));
+                    ImagingEngine::assertTaskCreation(
+                        $image,
+                        (int)$type->get('id'),
+                        $host->isValid() && !$host->get('pending') ? (int)$host->get('id') : 0,
+                        $type->isMulticast()
+                    );
+                } else {
+                    ImagingEngine::assertAllowed($image, $type->isMulticast());
+                }
             }
         }
         return parent::save();
