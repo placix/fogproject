@@ -1425,6 +1425,10 @@ class Route
  */
 class FOGBase
 {
+    public static function logFault($message)
+    {
+    }
+
     /**
      * A class name without its namespace, as the real FOGBase::shortName()
      * gives it: the WIM boot guard logs a failed read with it (#3029 U2).

@@ -105,6 +105,7 @@ namespace {
     use FOG\Items\Task;
 
     require __DIR__ . '/lib/fog-test-harness.php';
+    require_once __DIR__ . '/lib/checkin-storage-placement-fixture.php';
 
     \FogTestHarness::boot('checkin-wim-runner');
     \FogTestHarness::fakeDb();

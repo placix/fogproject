@@ -130,6 +130,26 @@ $results[] = [
     'a render arms nothing (*)'
 ];
 
+$out = keepRender([
+    'renderOnly' => true,
+    'host' => keepHost(2, 2),
+    'imagePools' => [1 => '/other-node', 2 => '/chosen-pool'],
+] + $base, $uboot);
+$results[] = [
+    $has($out, 'storage=10.0.0.2:/chosen-pool/') && !$has($out, ':/other-node/'),
+    'U-Boot resolves the export on the selected node'
+];
+
+$out = keepRender([
+    'renderOnly' => true,
+    'host' => keepHost(2, 2),
+    'imagePools' => [2 => ['refusal' => 'The image is being moved on this storage node']],
+] + $base, $uboot);
+$results[] = [
+    $has($out, 'The image is being moved on this storage node') && !$has($out, 'storage=10.0.0.2:/images/'),
+    'U-Boot refuses a moving assignment before handing off the kernel arguments'
+];
+
 // (*) A pinned host keeps its recorded node too.
 $out = keepRender(
     ['renderOnly' => true, 'host' => keepHost(2, 2, 2)] + $base,

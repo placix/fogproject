@@ -122,6 +122,22 @@ namespace {
     \FogTestHarness::fakeDb();
     error_reporting(E_ERROR | E_PARSE);
 
+    class ForcedStoragePlacement
+    {
+        public static $movingNode = 0;
+
+        public static function resolve($image, $node, bool $checkLocalMount = false): array
+        {
+            if (self::$movingNode === (int)$node->get('id')) {
+                throw new \RuntimeException('The image is being moved on this storage node');
+            }
+            return ['path' => '/images', 'ftppath' => '/images'];
+        }
+    }
+
+    class_alias(ForcedStoragePlacement::class, 'FOG\Util\StoragePaths');
+
+
     /**
      * A forced deploy task. Nothing here reads a database.
      */
@@ -299,6 +315,28 @@ namespace {
         false === strpos($forcedOut, 'No open slots')
         && $forcedTask->saved
     );
+
+    require_once __DIR__ . '/lib/hostinfo-parity.php';
+    $kept = (int)$forcedTask->get('storagenodeID');
+    [, $reply] = renderParity(parityScenario(PARITY_DEPLOY, [], [], [
+        'hostinfoTaskinfo' => true,
+        'hostinfoTaskNode' => [$kept, 1],
+        'extraStorageNodes' => [
+            ['id' => 2, 'name' => 'Site', 'ip' => '10.0.0.2', 'path' => '/images/', 'isEnabled' => 1, 'isMaster' => 0],
+        ],
+        'imagePools' => [1 => '/other-node', 2 => '/preserved-pool'],
+    ]));
+    $t->check('hostinfo resolves the image pool on the node forced check-in kept',
+        2 === $kept && '10.0.0.2:/preserved-pool/' === ($reply['storage'] ?? null));
+
+    ForcedStoragePlacement::$movingNode = 99;
+    $unavailable = new ForcedTask();
+    $unavailable->fields = ['storagenodeID' => 2, 'storagegroupID' => 0];
+    $rejected = runCheckIn($unavailable, $slotImg);
+    $t->check('forced check-in refuses a moving placement on the selected optimal node',
+        false !== strpos($rejected, 'The image is being moved on this storage node')
+        && false === strpos($rejected, '##@GO')
+        && (int)\FOG\Base\FOGBase::getQueuedState() === (int)$unavailable->get('stateID'));
 
     $t->finish();
 }

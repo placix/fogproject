@@ -32,6 +32,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskState;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/checkin-storage-placement-fixture.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
 require __DIR__ . '/lib/hostless-fixture.php';
 

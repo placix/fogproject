@@ -32,6 +32,7 @@ use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Transport-agnostic half of the FOG boot menu
@@ -538,6 +539,9 @@ abstract class BootMenuBase extends FOGBase
                 if ($archived) {
                     try {
                         ArchiveUnicast::forTask($Task, $StorageNode, true);
+                    } catch (ArchivePreparing $error) {
+                        $this->_printArchivePreparing($error->getMessage());
+                        return;
                     } catch (DeployRefused $error) {
                         $this->_printDeployRefused($error->getMessage());
                         return;
@@ -600,6 +604,23 @@ abstract class BootMenuBase extends FOGBase
                     return;
                 }
             }
+            // Refuse the selected placement before arming the boot.
+            try {
+                $kernelArgsArray = self::taskKernelArgs(
+                    $Task,
+                    $TaskType,
+                    $Image ?? null,
+                    $StorageNode ?? null,
+                    $MulticastSession ?? null,
+                    self::_extraArgs()
+                );
+            } catch (ArchivePreparing $error) {
+                $this->_printArchivePreparing($error->getMessage());
+                return;
+            } catch (DeployRefused $error) {
+                $this->_printDeployRefused($error->getMessage());
+                return;
+            }
             // The first IP that boots a task owns its FOS secrets (#2607).
             // After every DeployRefused return above: a refused deploy never
             // boots FOS. This is a new boot of the task, so a boot from the
@@ -615,15 +636,6 @@ abstract class BootMenuBase extends FOGBase
                     (string)self::$Host->get('name')
                 );
             }
-            // Read-only: the node, group, hooks and task saves are above.
-            $kernelArgsArray = self::taskKernelArgs(
-                $Task,
-                $TaskType,
-                isset($Image) ? $Image : null,
-                isset($StorageNode) ? $StorageNode : null,
-                isset($MulticastSession) ? $MulticastSession : null,
-                self::_extraArgs()
-            );
             if ($Task->get('typeID') == 4) {
                 // Memtest is a memdisk image, not a kernel-and-init
                 // chain, so none of the arguments computed above apply to
@@ -1059,11 +1071,14 @@ abstract class BootMenuBase extends FOGBase
                 $ftp = $ip;
                 // The host is bracketed after escapeshellcmd(), which would
                 // put a backslash before each bracket.
+                $imageRoot = $archive['root'] ?? ($TaskType->isMulticast()
+                    ? $StorageNode->get('path')
+                    : self::resolvedImageRoot($Image, $StorageNode, $TaskType->isCapture()));
                 $storage = self::urlHost(escapeshellcmd($ip))
                     . escapeshellcmd(
                         sprintf(
                             ':/%s/%s',
-                            trim($archive['root'] ?? $StorageNode->get('path'), '/'),
+                            trim($imageRoot, '/'),
                             (
                                 $TaskType->isCapture() ?
                                 'dev/' :
@@ -1387,6 +1402,27 @@ abstract class BootMenuBase extends FOGBase
             self::$Host->get('kernelArgs'),
         ];
         return array_merge($args, $archiveArgs);
+    }
+
+    /** Resolve the already chosen node and report unusable placement as a boot refusal. */
+    protected static function resolvedImageRoot(Image $image, StorageNode $node, bool $capture = false): string
+    {
+        try {
+            $local = FosTlsPin::isLocalHost((string)$node->get('ip'));
+            $placement = StoragePaths::resolve($image, $node, $local);
+            if ($capture && $local) {
+                StoragePaths::assertPoolWrite((int)$node->get('id'), $placement['path']);
+            }
+            return $placement['path'];
+        } catch (\RuntimeException $error) {
+            self::logFault(sprintf(
+                'Task image %d on storage node %d: %s',
+                (int)$image->get('id'),
+                (int)$node->get('id'),
+                $error->getMessage()
+            ));
+            throw new DeployRefused($error->getMessage(), 0, $error);
+        }
     }
 
     /**
