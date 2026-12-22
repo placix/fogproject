@@ -15,6 +15,7 @@ namespace FOG\TaskHandling;
 
 use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
@@ -40,6 +41,7 @@ use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
+use FOG\Util\StoragePaths;
 use FOG\Webhook\Outbox;
 use FOG\Util\ImagingEngine;
 
@@ -263,9 +265,6 @@ class TaskQueue extends TaskingElement
                 FirmwareHold::assertMayStart($this->Task);
             }
             if ($this->imagingTask) {
-                if ($this->Task->isCapture()) {
-                    $this->Task->getImage()->set('size', '')->save();
-                }
                 $method = ($this->Task->isCapture() || $this->Task->isMulticast())
                     ? 'getMasterStorageNode'
                     : 'getOptimalStorageNode';
@@ -358,7 +357,7 @@ class TaskQueue extends TaskingElement
                     }
                     // The hand-off (#2429), for the boot node, a node a
                     // plugin supplied and a node picked here alike.
-                    $this->_requireVerified();
+                    $this->_assertImagingStorage();
                 } else {
                     $this->StorageNode = self::nodeFail(
                         new StorageNode($this->Task->get('storagenodeID')),
@@ -382,7 +381,7 @@ class TaskQueue extends TaskingElement
                     // so a check-in pick would not reach the client. An
                     // unverified node is refused here and the host retries;
                     // before the slot count, so a full node does not hide it.
-                    $this->_requireVerified();
+                    $this->_assertImagingStorage();
                     $totalSlots = $this->StorageNode->get('maxClients');
                     $usedSlots = $this->StorageNode->getUsedSlotCount();
                     $inFront = $this->Task->getInFrontOfHostCount();
@@ -426,6 +425,9 @@ class TaskQueue extends TaskingElement
                     // A slot is free. The node's bandwidth budget may still
                     // hold the deploy (#2506).
                     $this->_holdForBudget($MyLineTime);
+                }
+                if ($this->Task->isCapture()) {
+                    $this->Task->getImage()->set('size', '')->save();
                 }
                 $this->Task
                     ->set('storagenodeID', $this->StorageNode->get('id'));
@@ -495,7 +497,7 @@ class TaskQueue extends TaskingElement
             }
             echo '##@GO';
         } catch (DeployRefused $e) {
-            // A refused unicast deploy has not started, whatever state it
+            // A refused unicast deploy or capture has not started, whatever state it
             // came in with, and whichever check refused it: the hand-off or
             // the forced branch's own pick. Put it back to queued. Left
             // checked in, it would be counted in front of every later host
@@ -503,10 +505,7 @@ class TaskQueue extends TaskingElement
             // it would hold a slot (StorageNode::getUsedSlotCount()); and
             // each retry would refresh it. A multicast refusal runs before
             // taskCheckIn(), so its task was never moved.
-            if ($this->imagingTask
-                && !$this->Task->isMulticast()
-                && !$this->Task->isCapture()
-            ) {
+            if ($this->imagingTask && !$this->Task->isMulticast()) {
                 $this->Task->set('stateID', self::getQueuedState())->save();
             }
             echo \Initiator::e($e->getMessage());
@@ -540,26 +539,57 @@ class TaskQueue extends TaskingElement
         return null;
     }
     /**
-     * Under Require Verified, refuses a node with no verified copy (#2429).
+     * Validate the final node's imaging placement and deploy verification.
      *
-     * FOS mounted the node from `storage=` at PXE boot, so a pick here
-     * would not reach it. Off runs no query. A capture has no copy to read.
-     * checkIn() puts a refused task back to queued.
+     * FOS uses the node from the boot handoff. A refusal keeps the task
+     * queued so the client can retry when its placement is available.
      *
      * @throws DeployRefused When the copy on the task's node is not verified.
      *
      * @return void
      */
-    private function _requireVerified(): void
+    private function _assertImagingStorage(): void
     {
         if (ArchiveUnicast::selected($this->Task)) {
             ArchiveUnicast::forTask($this->Task, $this->StorageNode);
             return;
         }
-        if ($this->Task->isCapture() || !DeployPolicy::isRequired()) {
-            return;
+        try {
+            if ($this->Task->isCapture()) {
+                $this->_capturePlacement();
+                return;
+            }
+            StoragePaths::resolve(
+                $this->Image,
+                $this->StorageNode,
+                FosTlsPin::isLocalHost((string)$this->StorageNode->get('ip'))
+            );
+        } catch (\RuntimeException $error) {
+            self::logFault(sprintf(
+                'Task image %d on storage node %d: %s',
+                (int)$this->Image->get('id'),
+                (int)$this->StorageNode->get('id'),
+                $error->getMessage()
+            ));
+            throw new DeployRefused($error->getMessage(), 0, $error);
         }
-        DeployPolicy::assertNodeVerified($this->Image, $this->StorageNode);
+        if (DeployPolicy::isRequired()) {
+            DeployPolicy::assertNodeVerified($this->Image, $this->StorageNode);
+        }
+    }
+
+    /** Return the FTP/SFTP alias for the already selected capture node and pool. */
+    private function _capturePlacement(): string
+    {
+        $local = FosTlsPin::isLocalHost((string)$this->StorageNode->get('ip'));
+        $placement = StoragePaths::resolve($this->Image, $this->StorageNode, $local);
+        if ('' === $placement['ftppath']) {
+            throw new \RuntimeException(_('The capture storage pool has no FTP/SFTP path'));
+        }
+        if ($local) {
+            StoragePaths::assertPoolWrite((int)$this->StorageNode->get('id'), $placement['path']);
+        }
+        return $placement['ftppath'];
     }
     /**
      * Holds a unicast deploy until its node's bandwidth budget has room
@@ -821,7 +851,7 @@ class TaskQueue extends TaskingElement
      * @throws Exception
      * @return void
      */
-    private function _moveUpload()
+    private function _moveUpload(string $ftpRoot)
     {
         if (!$this->Task->isCapture()) {
             return;
@@ -851,7 +881,7 @@ class TaskQueue extends TaskingElement
         // fails the rename below, as a missing dev/<MAC> does.
         $src = sprintf(
             '%s/dev/%s',
-            $this->StorageNode->get('ftppath'),
+            $ftpRoot,
             $macftp
         );
         $staged = '' !== (string)$this->Task->get('uploadTokenHash');
@@ -866,14 +896,14 @@ class TaskQueue extends TaskingElement
             }
             $src = sprintf(
                 '%s/%s/%s',
-                $this->StorageNode->get('ftppath'),
+                $ftpRoot,
                 UploadToken::STAGING,
                 $hostDir
             );
         }
         $dest = sprintf(
             '%s/%s',
-            rtrim((string)$this->StorageNode->get('ftppath'), '/'),
+            rtrim($ftpRoot, '/'),
             trim((string)$this->Image->get('path'), '/')
         );
         $sshUser = $this->StorageNode->get('user');
@@ -923,7 +953,7 @@ class TaskQueue extends TaskingElement
         // Check before touching either the destination or its recovery copy.
         try {
             $hasDestination = self::$FOGSSH->captureDestinationExists(
-                (string)$this->StorageNode->get('ftppath'),
+                $ftpRoot,
                 (string)$this->Image->get('path')
             );
         } catch (\Throwable $e) {
@@ -1025,12 +1055,12 @@ class TaskQueue extends TaskingElement
             // like a free folder and be taken as ours.
             $owned = '' !== $machineId && \FOG\Util\ImageArchiveStore::remoteOwnerExists(
                 self::$FOGSSH,
-                (string)$this->StorageNode->get('ftppath'),
+                $ftpRoot,
                 $serverDir
             );
             $claim = !$owned ? null : \FOG\Util\ImageArchiveStore::remoteClaimedBy(
                 self::$FOGSSH,
-                (string)$this->StorageNode->get('ftppath'),
+                $ftpRoot,
                 $serverDir,
                 $machineId
             );
@@ -1042,7 +1072,7 @@ class TaskQueue extends TaskingElement
             );
             $pendingAbs = sprintf(
                 '%s/%s',
-                $this->StorageNode->get('ftppath'),
+                $ftpRoot,
                 $pendingRel
             );
             if ('' === $serverDir) {
@@ -1436,8 +1466,10 @@ class TaskQueue extends TaskingElement
             $isCapture = !$isDeploy && $this->Task->isCapture();
             $landGroup = 0;
             $promoted = null;
+            $ftpRoot = '';
             if ($isCapture) {
                 ImageSource::assertLandable($this->StorageNode);
+                $ftpRoot = $this->_capturePlacement();
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
             }
             // What the task was, so a capture whose upload cannot be moved
@@ -1495,7 +1527,7 @@ class TaskQueue extends TaskingElement
             // Complete with the image still in dev/ would lose the capture.
             if ($isCapture) {
                 try {
-                    $this->_moveUpload();
+                    $this->_moveUpload($ftpRoot);
                 } catch (\Throwable $e) {
                     // The capture did not land: the flag goes back first,
                     // while it is still what promote() left (#2961). A

@@ -146,6 +146,26 @@ class NewestNode extends StorageNode
     }
 }
 
+/** The selection returned by the shared resolver for the checkout fixture. */
+class NewestStoragePaths
+{
+    public static function resolve($image, $node): array
+    {
+        if (isset(NewestNode::$fields['poolRefusal'])) {
+            throw new \RuntimeException((string)NewestNode::$fields['poolRefusal']);
+        }
+        return [
+            'path' => (string)(NewestNode::$fields['poolRoot'] ?? '/images'),
+            'ftppath' => (string)(NewestNode::$fields['poolAlias'] ?? $node->get('ftppath')),
+        ];
+    }
+
+    public static function assertPoolWrite(int $nodeID, string $path): void
+    {
+    }
+}
+class_alias(NewestStoragePaths::class, 'FOG\Util\StoragePaths');
+
 /** The storage node's filesystem, as FOGSSH shows it. */
 class NewestFs extends \FOG\Net\FOGSSH
 {
@@ -635,6 +655,21 @@ $t->check(
     1 === $fs->moves && $fs->has($dest) && !$fs->has($dev)
 );
 $t->check('a. the task is Complete', $complete === (int)$tasks[7]['taskStateID']);
+
+newestWorld(TaskType::CAPTURE, ['poolRoot' => '/mounted-pool', 'poolAlias' => '/ftp-pool']);
+$poolDev = '/ftp-pool/dev/aabbccddeeff';
+$poolDest = '/ftp-pool/win11-base';
+$fs->reset([$dev, $poolDev, $dest, '/ftp-pool/.']);
+$out = newestCheckout();
+$t->check('checkout moves the selected SFTP alias and leaves the legacy copy and staging alone',
+    '##' === $out && $fs->has($poolDest) && !$fs->has($poolDev) && $fs->has($dev) && $fs->has($dest));
+
+newestWorld(TaskType::CAPTURE, ['poolRefusal' => 'The image is being moved on this storage node']);
+$fs->reset([$dev, $dest]);
+$out = newestCheckout();
+$t->check('a moving assignment refuses checkout without moving or completing the capture',
+    false !== strpos($out, 'The image is being moved on this storage node') && 0 === $fs->moves
+    && $fs->has($dev) && $fs->has($dest) && $complete !== (int)$tasks[7]['taskStateID']);
 
 // ----- b. a capture on the primary group's node clears the flag
 

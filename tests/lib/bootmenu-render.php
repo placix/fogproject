@@ -62,6 +62,24 @@ if (!is_file($classFile)) {
     exit(2);
 }
 StubTask::$saveResult = empty($scenario['taskSaveFails']);
+$storageFixture = new class ((array)($scenario['imagePools'] ?? [])) {
+    private static $pools;
+
+    public function __construct(array $pools)
+    {
+        self::$pools = $pools;
+    }
+
+    public static function resolve($image, $node): array
+    {
+        $pool = self::$pools[(int)$node->get('id')] ?? null;
+        if (is_array($pool)) {
+            throw new \RuntimeException((string)$pool['refusal']);
+        }
+        return ['path' => $pool ?? $node->get('path'), 'ftppath' => (string)$node->get('ftppath')];
+    }
+};
+class_alias(get_class($storageFixture), 'FOG\Util\StoragePaths');
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
 // site node code take it and a host's site scope pin (`siteScopeID` in the
 // scenario's host) is read.

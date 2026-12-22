@@ -138,6 +138,10 @@ $scenarios = [
     // A PXE task boot: the boot menu's hook and overflow chose node 3 and
     // recorded it. The reply keeps it, though the hook picks node 2.
     'node-recorded' => parityScenario(PARITY_DEPLOY, [], [], $nodes + ['hostinfoTaskinfo' => true]),
+    'explicit-pool-recorded' => parityScenario(PARITY_DEPLOY, [], [], $nodes + [
+        'hostinfoTaskinfo' => true,
+        'imagePools' => [2 => '/other-pool', 3 => '/recorded-pool'],
+    ]),
     // A task from registration has not been through the boot menu, so the
     // hook still chooses its node: node 2, not the recorded node 3.
     'node-registration' => parityScenario(PARITY_DEPLOY, [], [], $nodes),
@@ -214,6 +218,20 @@ foreach ($scenarios as $name => $scenario) {
 }
 
 // Spot checks, so a pass cannot come from both sides being empty.
+$t->check('hostinfo resolves on the recorded overflow node',
+    '10.0.0.3:/recorded-pool/' === ($results['explicit-pool-recorded'][1]['storage'] ?? null));
+[, $refusedFields, $ineligible] = renderParity(parityScenario(PARITY_DEPLOY, [], [], $nodes + [
+    'hostinfoTaskinfo' => true,
+    'imagePools' => [3 => ['refusal' => 'Assigned storage path /offline is unavailable on this node']],
+]));
+$t->check('unavailable explicit placement does not fall back after overflow selection',
+    false !== strpos($ineligible, 'Assigned storage path /offline is unavailable on this node')
+    && null === $refusedFields);
+[, $optimalFields, $optimalOutput] = renderParity(parityScenario(PARITY_DEPLOY, [], [], [
+    'imagePools' => [1 => ['refusal' => 'The image is being moved on this storage node']],
+]));
+$t->check('the optimal node does not fall back to its legacy root for a moving assignment',
+    null === $optimalFields && false !== strpos($optimalOutput, 'The image is being moved on this storage node'));
 $f = $results['deploy'][1];
 $t->check('deploy: mac is the host MAC, not the request list', '00:11:22:33:44:55' === $f['mac']);
 $t->check('deploy: the reply carries taskinfo=1', '1' === ($f['taskinfo'] ?? ''));

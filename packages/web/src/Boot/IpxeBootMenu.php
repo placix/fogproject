@@ -3028,6 +3028,7 @@ class IpxeBootMenu extends BootMenuBase
             // The hand-off (#2429): last, on the node the boot token and the
             // kernel line below give to FOS. This path has no Task yet.
             DeployPolicy::assertNodeVerified($Image, $StorageNode, (bool)$mc);
+            $imageRoot = $mc ? $StorageNode->get('path') : self::resolvedImageRoot($Image, $StorageNode);
         } catch (DeployRefused $e) {
             $this->_printDeployRefused($e->getMessage());
             return;
@@ -3056,7 +3057,7 @@ class IpxeBootMenu extends BootMenuBase
         ) . escapeshellcmd(
             sprintf(
                 ':/%s/%s',
-                trim($StorageNode->get('path'), '/'),
+                trim($imageRoot, '/'),
                 ''
             )
         );
