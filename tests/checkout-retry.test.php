@@ -86,6 +86,21 @@ require __DIR__ . '/lib/fog-test-harness.php';
 require __DIR__ . '/lib/hostless-fixture.php';
 require __DIR__ . '/lib/multicast-session-tables.php';
 
+/** Return the legacy placement while this fixture exercises checkout retries. */
+class CheckoutRetryStoragePlacement
+{
+    public static function resolve($image, $node, bool $checkLocalMount = false): array
+    {
+        return ['path' => (string)$node->get('path'), 'ftppath' => (string)$node->get('ftppath')];
+    }
+
+    public static function assertPoolWrite(int $nodeID, string $path): void
+    {
+    }
+}
+
+class_alias(CheckoutRetryStoragePlacement::class, 'FOG\Util\StoragePaths');
+
 FogTestHarness::boot('checkout-retry');
 $db = FogTestHarness::fakeDb();
 $db->pdo->countValue = 0;

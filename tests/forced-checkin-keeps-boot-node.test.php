@@ -110,21 +110,6 @@ namespace FOG\Items {
     }
 }
 
-namespace FOG\Util {
-    class StoragePaths
-    {
-        public static $movingNode = 0;
-
-        public static function resolve($image, $node, bool $checkLocalMount = false): array
-        {
-            if (self::$movingNode === (int)$node->get('id')) {
-                throw new \RuntimeException('The image is being moved on this storage node');
-            }
-            return ['path' => '/images', 'ftppath' => '/images'];
-        }
-    }
-}
-
 namespace {
     use FOG\Items\Image;
     use FOG\Items\StorageGroup;
@@ -136,6 +121,22 @@ namespace {
     \FogTestHarness::boot('forced-checkin-keeps-boot-node');
     \FogTestHarness::fakeDb();
     error_reporting(E_ERROR | E_PARSE);
+
+    class ForcedStoragePlacement
+    {
+        public static $movingNode = 0;
+
+        public static function resolve($image, $node, bool $checkLocalMount = false): array
+        {
+            if (self::$movingNode === (int)$node->get('id')) {
+                throw new \RuntimeException('The image is being moved on this storage node');
+            }
+            return ['path' => '/images', 'ftppath' => '/images'];
+        }
+    }
+
+    class_alias(ForcedStoragePlacement::class, 'FOG\Util\StoragePaths');
+
 
     /**
      * A forced deploy task. Nothing here reads a database.
@@ -328,7 +329,7 @@ namespace {
     $t->check('hostinfo resolves the image pool on the node forced check-in kept',
         2 === $kept && '10.0.0.2:/preserved-pool/' === ($reply['storage'] ?? null));
 
-    \FOG\Util\StoragePaths::$movingNode = 99;
+    ForcedStoragePlacement::$movingNode = 99;
     $unavailable = new ForcedTask();
     $unavailable->fields = ['storagenodeID' => 2, 'storagegroupID' => 0];
     $rejected = runCheckIn($unavailable, $slotImg);
