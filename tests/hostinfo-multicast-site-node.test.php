@@ -69,6 +69,14 @@ $t->check(
     'and has no mcastrdv',
     !array_key_exists('mcastrdv', $fields)
 );
+$fields = siteReply($extra + ['imagePools' => [1 => '/master-pool', 3 => '/site-pool']]);
+$t->check('hostinfo uses the pool of the chosen site sender',
+    '10.0.0.3:/site-pool/' === ($fields['storage'] ?? ''));
+[,$refusedFields,$output] = renderParity(parityScenario(PARITY_MULTICAST, [], ['imageID' => 1], $extra + [
+    'imagePools' => [3 => ['refusal' => 'The image is being moved on this storage node']],
+]));
+$t->check('hostinfo refuses a moving site placement without returning the default export',
+    null === $refusedFields && false !== strpos($output, 'The image is being moved on this storage node'));
 
 $fields = siteReply($extra + ['hostinfoTaskinfo' => true]);
 $t->check(
@@ -76,14 +84,20 @@ $t->check(
     '10.0.0.3:/images/' === ($fields['storage'] ?? '')
 );
 
-// A site node that is disabled is no site node: the usual choice stands.
+// The pinned session cannot stream from the recorded master.
 $gone = $child;
 $gone['nodeID'] = 4;
-$fields = siteReply(['mcastAssoc' => [$gone]] + $extra);
-$t->check(
-    'a disabled site node is not mounted: the recorded node stays',
-    '10.0.0.1:/images/' === ($fields['storage'] ?? '')
-);
+[, $fields, $output] = renderParity(parityScenario(PARITY_MULTICAST, [], ['imageID' => 1],
+    ['mcastAssoc' => [$gone]] + $extra));
+$t->check('hostinfo refuses a disabled pinned sender',
+    null === $fields && false !== strpos($output, 'Storage node 4 for multicast session 77 is unavailable'));
+
+[, , $uboot] = renderParity(parityScenario(PARITY_MULTICAST, [], ['imageID' => 1], $extra + [
+    'imagePools' => [1 => '/other-pool', 3 => '/site-pool'],
+]), 'UbootBootMenu.php');
+$t->check('U-Boot hands off the selected site sender pool',
+    false !== strpos($uboot, 'storage=10.0.0.3:/site-pool/'));
+
 
 // A session with no site node: the master and its rendezvous, as before.
 $plain = $child;

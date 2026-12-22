@@ -116,14 +116,14 @@ function parityScenario(array $taskType, array $host = [], array $task = [], arr
  *
  * @return array [kernel line, fields, raw output]
  */
-function renderParity(array $scenario)
+function renderParity(array $scenario, string $menu = 'IpxeBootMenu.php')
 {
     $cmd = sprintf(
         '%s %s %s %s 2>&1',
         escapeshellarg(PHP_BINARY),
         escapeshellarg(__DIR__ . '/bootmenu-render.php'),
         escapeshellarg((string)json_encode($scenario)),
-        escapeshellarg(dirname(__DIR__, 2) . '/packages/web/src/Boot/IpxeBootMenu.php')
+        escapeshellarg(dirname(__DIR__, 2) . '/packages/web/src/Boot/' . $menu)
     );
     $out = (string)shell_exec($cmd);
     $kernel = '';

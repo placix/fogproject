@@ -812,7 +812,7 @@ class SiteChildLedger
     public static function siteFields(array $row)
     {
         $out = [];
-        foreach (['parentID', 'nodeID', 'sessclients', 'storagegroupID', 'windowClosed'] as $key) {
+        foreach (['parentID', 'nodeID', 'sendernode', 'logpath', 'sessclients', 'storagegroupID', 'windowClosed'] as $key) {
             if (isset($row[$key])) {
                 $out[$key] = $row[$key];
             }
@@ -886,6 +886,24 @@ class MulticastSession extends StubModel
             ? $Node
             : null;
     }
+    /** The pinned or claimed sender owns the image handed to clients. */
+    public function sourceNode(StorageNode $fallback): StorageNode
+    {
+        $id = (int)($this->isPinned() ? $this->get('nodeID') : $this->get('sendernode'));
+        if (!$id) {
+            return $fallback;
+        }
+        $node = new StorageNode($id);
+        if (!$node->isValid() || 1 !== (int)$node->get('isEnabled')) {
+            throw new \FOG\Exception\DeployRefused(sprintf(
+                _('Storage node %d for multicast session %d is unavailable'),
+                $id,
+                (int)$this->get('id')
+            ));
+        }
+        return $node;
+    }
+
     /**
      * Is the session pinned to a site node (#2892)? The real rule.
      *

@@ -17,9 +17,11 @@ use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Multicast task generator/finder
@@ -54,16 +56,16 @@ class MulticastTask extends FOGService
     /**
      * Gets all the multicast tasks
      *
-     * @param string $root            root to look for items
      * @param int    $myStorageNodeID this services storage id
      * @param string|array $queuedStates The queued states.
+     * @param callable|null $resolve Resolve the source on the sender node.
      *
      * @return array
      */
     public static function getAllMulticastTasks(
-        $root,
         $myStorageNodeID,
-        $queuedStates
+        $queuedStates,
+        ?callable $resolve = null
     ) {
         // getItem(), not indiv(): a miss answers with null here rather than
         // exiting the forked daemon child outright. Refs #907.
@@ -191,6 +193,8 @@ class MulticastTask extends FOGService
             $Tasks[$Session->id] = $Session;
         }
         $NewTasks = [];
+        $sender = new StorageNode((int)$myStorageNodeID);
+        $resolve = $resolve ?? [StoragePaths::class, 'resolve'];
         foreach ($Tasks as $Task) {
             $find = ['msID' => $Task->id];
             $taskIDs = Route::getIds(
@@ -258,8 +262,24 @@ class MulticastTask extends FOGService
                 self::outall(' | ' . $reason);
                 continue;
             }
-            $fullPath = sprintf('%s/%s', $root, $Task->logpath);
-            if (!file_exists($fullPath)) {
+            try {
+                $root = $resolve($imageModel, $sender, true)['path'];
+            } catch (\RuntimeException $error) {
+                self::outall(sprintf(
+                    ' | ' . _('Session %d (%s): %s'),
+                    (int)$Task->id,
+                    $Task->name,
+                    $error->getMessage()
+                ));
+                continue;
+            }
+            $folder = $Task->logpath ?: $imageModel->get('path');
+            $realRoot = realpath($root);
+            $fullPath = sprintf('%s/%s', rtrim($root, '/'), $folder);
+            $source = realpath($fullPath);
+            if (false === $realRoot || false === $source
+                || 0 !== strpos($source, rtrim($realRoot, '/') . '/')
+            ) {
                 self::outall(
                     sprintf(
                         ' | ' . _('Session %d (%s): unable to find the image path %s; skipping'),
@@ -288,7 +308,7 @@ class MulticastTask extends FOGService
                 $Task->id,
                 $Task->name,
                 $Task->port,
-                $fullPath,
+                $source,
                 $sessionInterface,
                 $count,
                 $Task->isDD,

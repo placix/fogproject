@@ -3025,10 +3025,13 @@ class IpxeBootMenu extends BootMenuBase
                         (int)$Image->get('id')
                     );
             }
+            if ($mc) {
+                $StorageNode = $mc->sourceNode($StorageNode);
+            }
             // The hand-off (#2429): last, on the node the boot token and the
             // kernel line below give to FOS. This path has no Task yet.
             DeployPolicy::assertNodeVerified($Image, $StorageNode, (bool)$mc);
-            $imageRoot = $mc ? $StorageNode->get('path') : self::resolvedImageRoot($Image, $StorageNode);
+            $imageRoot = self::resolvedImageRoot($Image, $StorageNode);
         } catch (DeployRefused $e) {
             $this->_printDeployRefused($e->getMessage());
             return;
@@ -3061,8 +3064,8 @@ class IpxeBootMenu extends BootMenuBase
                 ''
             )
         );
-        $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
-        $img = escapeshellcmd($Image->get('path'));
+        $mcastrdv = $mc && $mc->isPinned() ? '' : self::mcastRdvForNode($mcastrdv, $storageip);
+        $img = escapeshellcmd(($mc ? $mc->get('logpath') : '') ?: $Image->get('path'));
         $imgFormat = (int)$Image->get('format');
         $imgType = $Image->getImageType()->get('type');
         $imgPartitionType = $Image->getPartitionType();

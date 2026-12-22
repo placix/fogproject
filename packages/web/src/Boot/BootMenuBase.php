@@ -493,6 +493,13 @@ abstract class BootMenuBase extends FOGBase
                 // made to the object cannot reach the hand-off check below.
                 if ($archived) {
                     [$StorageNode, $StorageGroup] = self::_pinnedArchiveNode($Task);
+                } elseif ($MulticastSession) {
+                    try {
+                        $StorageNode = $MulticastSession->sourceNode($StorageNode);
+                    } catch (DeployRefused $error) {
+                        $this->_printDeployRefused($error->getMessage());
+                        return;
+                    }
                 }
                 // The node chosen here is the node the client images from:
                 // it goes into `storage=` below, and FOS never asks again.
@@ -1071,9 +1078,8 @@ abstract class BootMenuBase extends FOGBase
                 $ftp = $ip;
                 // The host is bracketed after escapeshellcmd(), which would
                 // put a backslash before each bracket.
-                $imageRoot = $archive['root'] ?? ($TaskType->isMulticast()
-                    ? $StorageNode->get('path')
-                    : self::resolvedImageRoot($Image, $StorageNode, $TaskType->isCapture()));
+                $imageRoot = $archive['root']
+                    ?? self::resolvedImageRoot($Image, $StorageNode, $TaskType->isCapture());
                 $storage = self::urlHost(escapeshellcmd($ip))
                     . escapeshellcmd(
                         sprintf(
@@ -1098,7 +1104,8 @@ abstract class BootMenuBase extends FOGBase
                     $mcastrdv = '';
                 }
                 $img = escapeshellcmd(
-                    $archive['path'] ?? $Image->get('path')
+                    $archive['path'] ?? (($MulticastSession ? $MulticastSession->get('logpath') : '')
+                        ?: $Image->get('path'))
                 );
                 $imgFormat = (int)$Image
                     ->get('format');
