@@ -54,7 +54,12 @@ defined('UDPSENDERPATH') || define('UDPSENDERPATH', '/usr/local/sbin/udp-sender'
 $root = sys_get_temp_dir() . '/fog-mcsite-' . getmypid();
 mkdir($root . '/win', 0777, true);
 file_put_contents($root . '/win/d1p1.img', 'x');
+mkdir($root . '/assigned/win', 0777, true);
+file_put_contents($root . '/assigned/win/d1p1.img', 'pool image');
 register_shutdown_function(function () use ($root) {
+    @unlink($root . '/assigned/win/d1p1.img');
+    @rmdir($root . '/assigned/win');
+    @rmdir($root . '/assigned');
     @unlink($root . '/win/d1p1.img');
     @rmdir($root . '/win');
     @rmdir($root);
@@ -106,7 +111,9 @@ foreach ([10, 11, 12, 13, 14] as $i => $id) {
 function listed($nodeID)
 {
     global $root;
-    $tasks = MulticastTask::getAllMulticastTasks($root, $nodeID, [1]) ?: [];
+    $tasks = MulticastTask::getAllMulticastTasks($nodeID, [1], static function () use ($root): array {
+        return ['path' => $root];
+    }) ?: [];
     $ids = [];
     foreach ($tasks as $task) {
         $ids[] = (int)$task->getID();
@@ -262,8 +269,20 @@ $byID = function (array $tasks, $id) {
     return null;
 };
 // Session 10 (the master's) keeps the rendezvous address.
-$masterTask = $byID(MulticastTask::getAllMulticastTasks($root, 6, [1]) ?: [], 10);
-$childTask = $byID(MulticastTask::getAllMulticastTasks($root, 7, [1]) ?: [], 11);
+$masterTask = $byID(MulticastTask::getAllMulticastTasks(6, [1], static function () use ($root): array {
+    return ['path' => $root];
+}) ?: [], 10);
+$childTask = $byID(MulticastTask::getAllMulticastTasks(7, [1], static function ($image, $node, $checkLocalMount) use ($root, $t): array {
+    $t->check('the site sender resolves its own node and checks the local mount',
+        7 === (int)$node->get('id') && 7 === (int)$image->get('id') && true === $checkLocalMount);
+    return ['path' => $root . '/assigned'];
+}) ?: [], 11);
+$t->check('the site sender uses its assigned pool even when the default copy exists',
+    null !== $childTask && $root . '/assigned/win' === $childTask->getImagePath());
+$moving = MulticastTask::getAllMulticastTasks(7, [1], static function (): array {
+    throw new \RuntimeException('The image is being moved on this storage node');
+});
+$t->check('the site sender refuses moving placement without listing the default copy', [] === $moving);
 $t->check('the fixture lists a master task and a child task', null !== $masterTask && null !== $childTask);
 if ($masterTask && $childTask) {
     $masterCmd = $masterTask->getCMD();

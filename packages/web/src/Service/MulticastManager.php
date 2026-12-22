@@ -818,7 +818,6 @@ class MulticastManager extends FOGService
                     }
                     // Now that tasks are removed, lets check new/current tasks
                     $allTasks = MulticastTask::getAllMulticastTasks(
-                        $StorageNode->path,
                         $StorageNode->id,
                         $queuedStates
                     );

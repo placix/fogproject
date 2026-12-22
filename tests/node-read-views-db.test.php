@@ -266,6 +266,41 @@ $link->setValue(null, $node);
 $name->setValue(null, $nodeDb);
 PDODB::$throwOnQueryError = true;
 
+// A site node's sender reads its placement through the restricted views.
+$poolSql = $pdo->prepare(
+    'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID, snpDefault, snpEnabled)'
+    . ' VALUES (?, ?, ?, ?, ?, 0, 1)'
+);
+$poolSql->execute([51, 1, $tmp . '/master', '/master-alias', 'fixture-master']);
+$poolSql->execute([52, 2, $tmp, '/site-alias', 'fixture-site']);
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (10, 1, 51, 0), (10, 2, 52, 0)');
+$resolveSitePool = static function (bool $localMount = false): array {
+    return \FOG\Util\StoragePaths::resolve(new \FOG\Items\Image(10), new \FOG\Items\StorageNode(2), $localMount);
+};
+$t->check('the restricted site sender reads its own pool and alias', [
+    'path' => $tmp, 'ftppath' => '/site-alias'
+] === $resolveSitePool());
+try {
+    $resolveSitePool(true);
+    $refusal = '';
+} catch (\RuntimeException $error) {
+    $refusal = $error->getMessage();
+}
+$t->check('the restricted sender refuses a local filesystem UUID mismatch',
+    false !== strpos($refusal, 'Filesystem UUID does not match storage path'));
+$pdo->exec('UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = 10 AND ionNodeID = 2');
+try {
+    $resolveSitePool();
+    $refusal = '';
+} catch (\RuntimeException $error) {
+    $refusal = $error->getMessage();
+}
+$t->check('the restricted sender refuses a moving placement without reading the master default',
+    false !== strpos($refusal, 'The image is being moved'));
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 10');
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpID IN (51, 52)');
+
+
 $probe = function (string $label, callable $f) use ($t) {
     try {
         $f();

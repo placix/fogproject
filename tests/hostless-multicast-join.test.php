@@ -41,6 +41,21 @@ $t = new FogChecks();
 
 const MAC = 'aa:bb:cc:dd:ee:ff';
 
+class HostlessMulticastStoragePlacement
+{
+    public static $moving = false;
+
+    public static function resolve($image, $node, bool $checkLocalMount = false): array
+    {
+        if (self::$moving) {
+            throw new \RuntimeException('The image is being moved on this storage node');
+        }
+        return ['path' => '/images', 'ftppath' => '/images'];
+    }
+}
+
+class_alias(HostlessMulticastStoragePlacement::class, 'FOG\Util\StoragePaths');
+
 /** Resolved without a database, as tests/boot-token-issue.test.php does. */
 class McType extends TaskType
 {
@@ -226,6 +241,18 @@ foreach ([
     $p->setAccessible(true);
     $p->setValue($tq, $value);
 }
+HostlessMulticastStoragePlacement::$moving = true;
+$seen = [];
+ob_start();
+$tq->checkIn();
+$rejected = (string)ob_get_clean();
+$t->check('a hostless check-in rejects a moving placement without joining the session',
+    false !== strpos($rejected, 'The image is being moved on this storage node')
+    && [] === mcWritesTo($seen, 'multicastSessions')
+    && [] === mcWritesTo($seen, 'tasks'));
+HostlessMulticastStoragePlacement::$moving = false;
+$seen = [];
+
 ob_start();
 $threw = '';
 try {

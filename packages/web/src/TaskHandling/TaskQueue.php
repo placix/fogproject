@@ -231,14 +231,21 @@ class TaskQueue extends TaskingElement
                 }
                 $sessionImage = $MulticastSession->getImage();
                 ImagingEngine::assertAllowed($sessionImage, true, $runner);
-                // A session a site node sends (#2892): that node serves the
-                // task, so it is the node the task records and the policy
-                // check below reads.
-                // siteNode() needs the node enabled too, as hostinfo.php,
-                // TaskingElement and BootMenuBase do.
-                $SiteNode = $MulticastSession->siteNode();
-                if ($SiteNode) {
-                    $this->StorageNode = $SiteNode;
+                $this->StorageNode = $MulticastSession->sourceNode($this->StorageNode);
+                try {
+                    StoragePaths::resolve(
+                        $sessionImage,
+                        $this->StorageNode,
+                        FosTlsPin::isLocalHost((string)$this->StorageNode->get('ip'))
+                    );
+                } catch (\RuntimeException $error) {
+                    self::logFault(sprintf(
+                        'Multicast session %d on storage node %d: %s',
+                        $msID,
+                        (int)$this->StorageNode->get('id'),
+                        $error->getMessage()
+                    ));
+                    throw new DeployRefused($error->getMessage(), 0, $error);
                 }
                 // The hand-off (#2429): the session's master is the node the
                 // stream and the image files come from. Checked before

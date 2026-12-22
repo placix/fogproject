@@ -336,10 +336,14 @@ foreach ($sessionFixtures as $js) {
     Route::$rows['multicastsession'][] = (object)[
         'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
         'stateID' => 1,
+        'nodeID' => $js['nodeID'] ?? 0,
+        'logpath' => $js['logpath'] ?? '',
     ];
     Route::$rows['multicastsessionassociation'][] = (object)[
         'id' => 90 + $js['id'], 'msID' => $js['id'], 'name' => $js['name'],
         'image' => $js['image'],
+        'nodeID' => $js['nodeID'] ?? 0,
+        'logpath' => $js['logpath'] ?? '',
         'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
     ];
 }

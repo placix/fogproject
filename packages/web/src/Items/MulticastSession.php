@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Exception\DeployRefused;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
@@ -980,6 +981,24 @@ class MulticastSession extends FOGController
             ? $Node
             : null;
     }
+    /** The pinned or claimed sender owns the image handed to clients. */
+    public function sourceNode(StorageNode $fallback): StorageNode
+    {
+        $id = (int)($this->isPinned() ? $this->get('nodeID') : $this->get('sendernode'));
+        if (!$id) {
+            return $fallback;
+        }
+        $node = new StorageNode($id);
+        if (!$node->isValid() || 1 !== (int)$node->get('isEnabled')) {
+            throw new DeployRefused(sprintf(
+                _('Storage node %d for multicast session %d is unavailable'),
+                $id,
+                (int)$this->get('id')
+            ));
+        }
+        return $node;
+    }
+
     /**
      * The site child of a parent session for one site node (#2892).
      *

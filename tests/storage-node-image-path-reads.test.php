@@ -69,14 +69,12 @@ $allow = [
         'SQL ngmRootPath | . "`ngmGroupID`,`ngmRootPath`,`ngmIsEnabled`,`ngmHostname`,"' => 1,
         'SQL ngmRootPath | . "`ngmRootPath` longtext NOT NULL,"' => 1,
     ],
-    // Image-less post-init boot and multicast client handoff pending U2.
+    // Image-less post-init boot.
     'src/Boot/BootMenuBase.php' => [
-        '$StorageNode->get(\'path\') | ? $StorageNode->get(\'path\')' => 1,
         '$StorageNode->get(\'path\') | trim($StorageNode->get(\'path\'), \'/\')' => 1,
     ],
-    // Image-less default and multicast client handoff pending U2.
+    // Image-less default.
     'src/Boot/IpxeBootMenu.php' => [
-        '$StorageNode->get(\'path\') | $imageRoot = $mc ? $StorageNode->get(\'path\') : self::resolvedImageRoot($Image, $StorageNode);' => 1,
         '$StorageNode->get(\'path\') | trim($StorageNode->get(\'path\'), \'/\'),' => 1,
     ],
     // Image-less boot default.
@@ -146,10 +144,6 @@ $allow = [
         '$StorageNode->ftppath | (string)$StorageNode->ftppath,' => 3,
         '$StorageNode->ftppath | if ((string)$StorageNode->ftppath === $ftppath) {' => 1,
         '$node->ftppath | $paths[] = (string)$node->ftppath;' => 1,
-    ],
-    // U2 multicast sender root.
-    'src/Service/MulticastManager.php' => [
-        '$StorageNode->path | $StorageNode->path,' => 1,
     ],
     // Phase 4 chunk-index storage listing.
     'src/Util/ChunkIndexOverview.php' => [

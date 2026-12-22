@@ -133,11 +133,11 @@ foreach ([
     $notices = (string)file_get_contents($log);
     $pause();
     // The empty sessions have no associations or preset count yet.
-    MulticastTask::getAllMulticastTasks('/unused', 1, [$queued]);
+    MulticastTask::getAllMulticastTasks(1, [$queued]);
     $pause();
-    MulticastTask::getAllMulticastTasks('/unused', 2, [$queued]);
+    MulticastTask::getAllMulticastTasks(2, [$queued]);
     $pause();
-    MulticastTask::getAllMulticastTasks('/unused', 3, [$queued]);
+    MulticastTask::getAllMulticastTasks(3, [$queued]);
     $rows = array_column($grid['data'] ?? [], null, 'id');
     $expectedNotice = [
         1 => false, 2 => false, 3 => false, 4 => true, 5 => false, 6 => true,

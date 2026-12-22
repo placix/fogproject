@@ -309,8 +309,31 @@ foreach ($joinHosts as $kind => $hostSc) {
         $out
     );
 }
+$out = scopeRender(scopePost($joinPost, $joinHosts['unregistered'] + [
+    'joinSession' => $joinSess,
+    'imagePools' => [1 => '/session-pool'],
+]));
+$check(false !== strpos($out, 'storage=10.0.0.1:/session-pool/') && false !== strpos($out, 'fogtoken='),
+    'an authorized hostless join gets the selected session pool', $out);
+$out = scopeRender(scopePost($joinPost, $joinHosts['unregistered'] + [
+    'joinSession' => $joinSess,
+    'imagePools' => [1 => ['refusal' => 'The image is being moved on this storage node']],
+]));
+$check(false !== strpos($out, 'The image is being moved on this storage node') && false === strpos($out, 'fogtoken='),
+    'a hostless join refuses a moving pool before issuing the task token', $out);
 // The join hands over the session itself, not only its name: two sessions can
 // have one name. In JSON the session is an object, and a join by name is true.
+$out = scopeRender(scopePost($joinPost, $joinHosts['unregistered'] + [
+    'joinSession' => $joinSess + ['nodeID' => 3, 'logpath' => 'site-image'],
+    'extraStorageNodes' => [
+        ['id' => 3, 'ip' => '10.0.0.3', 'path' => '/legacy-site/', 'isEnabled' => 1, 'isMaster' => 0],
+    ],
+    'imagePools' => [1 => '/master-pool', 3 => '/site-pool'],
+]));
+$check(false !== strpos($out, 'storage=10.0.0.3:/site-pool/')
+    && false !== strpos($out, 'img=site-image') && false !== strpos($out, 'fogtoken='),
+    'a hostless join gets the pinned site sender pool and session image folder', $out);
+
 $out = scopeRender(scopePost($joinPost, ['joinSession' => $joinSess, 'printPackageArgs' => true]));
 $args = 1 === preg_match('/^#package-args (.*)$/m', $out, $m) ? json_decode($m[1], true) : null;
 $check(is_array($args[0][8] ?? null), 'sessionJoin: the tasking gets the session, not only its name', $out);

@@ -237,16 +237,12 @@ try {
                 $StorageGroup->getOptimalStorageNode($deployImageID)
             );
         }
-        // A session a site node sends (#2892): that node is the one FOS
-        // mounts, whatever the recorded node or the hook said.
+        // The sender's node takes precedence over a recorded or hook node.
         if (isset($MulticastSession)) {
-            $SiteNode = $MulticastSession->siteNode();
-            if ($SiteNode) {
-                $StorageNode = $SiteNode;
-            }
+            $StorageNode = $MulticastSession->sourceNode($StorageNode);
         }
         $osid = $Image->get('osID');
-        $img = $Image->get('path');
+        $img = (isset($MulticastSession) ? $MulticastSession->get('logpath') : '') ?: $Image->get('path');
         // The hand-off (#2429): FOS takes this node from the reply, and a
         // value here overrides its kernel line. A refusal reaches FOS as the
         // text this file's catch block prints, with exit status 1.

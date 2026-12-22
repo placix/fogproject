@@ -345,6 +345,18 @@ class Task
 /**
  * A multicast session row.
  */
+require_once __DIR__ . '/../packages/web/src/Boot/FosTlsPin.php';
+
+class RejoinStoragePlacement
+{
+    public static function resolve($image, $node, bool $checkLocalMount = false): array
+    {
+        return ['path' => '/images', 'ftppath' => '/images'];
+    }
+}
+
+class_alias(RejoinStoragePlacement::class, 'FOG\Util\StoragePaths');
+
 class MulticastSession
 {
     /** @var array Field values. */
@@ -389,6 +401,19 @@ class MulticastSession
         return $Node->isValid() && 1 === (int)$Node->get('isEnabled')
             ? $Node
             : null;
+    }
+
+    public function sourceNode(StorageNode $fallback): StorageNode
+    {
+        $site = $this->siteNode();
+        if ((int)$this->get('nodeID') && !$site) {
+            throw new \FOG\Exception\DeployRefused(sprintf(
+                'Storage node %d for multicast session %d is unavailable',
+                (int)$this->get('nodeID'),
+                (int)$this->get('id')
+            ));
+        }
+        return $site ?? $fallback;
     }
 
     /**
@@ -905,13 +930,13 @@ check(
     false !== strpos($answer, 'Node9 is not verified') && [[9]] === RejoinDb::seen()
 );
 RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
-// A site node that is disabled is not the node the task records: the master
-// is, as in hostinfo.php, TaskingElement and BootMenuBase (#2892 D1).
+// A disabled site sender cannot hand this session to the master.
 RejoinNode::$disabled = [9];
 list($answer) = checkInWith($QUEUED, 0, 6, 9);
 check(
-    'a disabled site node is not used: the task records the master',
-    '##@GO' === $answer && 6 === (int)$GLOBALS['fogTask']->get('storagenodeID')
+    'a disabled pinned sender refuses check-in before counting a client',
+    false !== strpos($answer, 'Storage node 9 for multicast session 1 is unavailable')
+        && !$GLOBALS['fogTask']->checkedIn
 );
 RejoinNode::$disabled = [];
 
