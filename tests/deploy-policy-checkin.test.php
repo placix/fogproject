@@ -144,6 +144,7 @@ namespace {
     use FOG\Util\DeployPolicy;
 
     require __DIR__ . '/lib/fog-test-harness.php';
+    require_once __DIR__ . '/lib/checkin-storage-placement-fixture.php';
     require __DIR__ . '/lib/verify-rows.php';
 
     class_alias(PolicyNode::class, 'FOG\\Items\\StorageNode');

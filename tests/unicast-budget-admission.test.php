@@ -119,6 +119,7 @@ namespace {
     use FOG\Util\DeployPolicy;
 
     require __DIR__ . '/lib/fog-test-harness.php';
+    require_once __DIR__ . '/lib/checkin-storage-placement-fixture.php';
 
     class_alias(BudgetNode::class, 'FOG\\Items\\StorageNode');
     class_alias(BudgetGroup::class, 'FOG\\Items\\StorageGroup');
